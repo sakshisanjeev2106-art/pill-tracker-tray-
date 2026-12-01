@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Smart Medicine Tray – live simulator</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#EDF1F2;--panel:#fff;--ink:#17262E;--mut:#5B6B73;--line:#CBD5D9;--cu:#B5602F;--pend:#C99700;--taken:#1E8A55;--wrong:#C23B3B;--miss:#6B7A99;color-scheme:light;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0F1A20;--panel:#17262E;--ink:#E6EEF1;--mut:#93A4AC;--line:#2C3E47;--cu:#E08A55;--pend:#E3B72E;--taken:#3BBF7E;--wrong:#E66464;--miss:#8E9CC0;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0F1A20;--panel:#17262E;--ink:#E6EEF1;--mut:#93A4AC;--line:#2C3E47;--cu:#E08A55;--pend:#E3B72E;--taken:#3BBF7E;--wrong:#E66464;--miss:#8E9CC0;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+main{max-width:1040px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:26px;margin:0 0 4px;letter-spacing:-.01em}
+h2{font-size:16px;margin:0 0 12px}
+.sub{color:var(--mut);margin:0 0 18px;max-width:62ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
+.zone{margin-bottom:12px}
+.zone h3{font-size:14px;margin:0 0 6px;display:flex;gap:8px;align-items:center}
+.due{font-size:12px;color:var(--cu);border:1px solid var(--cu);border-radius:999px;padding:0 8px}
+.chips{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.chip{border:2px solid var(--pend);border-radius:8px;background:var(--bg);color:var(--ink);padding:8px 4px;font:inherit;font-size:12px;cursor:pointer;text-align:center}
+.chip[data-s=taken]{border-color:var(--taken)}.chip[data-s=wrong]{border-color:var(--wrong)}.chip[data-s=missed]{border-color:var(--miss)}
+.chip.sel{outline:3px solid var(--cu);outline-offset:1px}
+.chip:focus-visible,button:focus-visible,select:focus-visible{outline:3px solid var(--cu);outline-offset:2px}
+.pocket{width:22px;height:22px;border-radius:50%;margin:0 auto 4px;background:var(--cu);border:2px solid var(--cu)}
+.chip.empty .pocket{background:transparent;border-style:dashed;border-color:var(--mut)}
+.chip b{display:block;font-weight:600}
+.chip span{color:var(--mut)}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0;align-items:center}
+button,select{font:inherit;font-size:14px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 12px;cursor:pointer}
+button.main{background:var(--cu);border-color:var(--cu);color:#fff}
+label{color:var(--mut);font-size:13px}
+.hint{color:var(--mut);font-size:13px;margin:12px 0 0}
+canvas{width:100%;height:210px;display:block}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.stat{border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.stat small{color:var(--mut);display:block;font-size:12px}
+.stat code{font:500 16px "IBM Plex Mono",ui-monospace,monospace}
+#state{margin:10px 0 0;font-weight:600}
+#alert{display:none;background:var(--wrong);color:#fff;border-radius:8px;padding:10px 12px;margin-bottom:16px;font-weight:600}
+#log{list-style:none;margin:0;padding:0;max-height:220px;overflow:auto;font-size:14px}
+#log li{padding:6px 0;border-bottom:1px solid var(--line)}
+#log time{color:var(--mut);font:500 12px "IBM Plex Mono",ui-monospace,monospace;margin-right:8px}
+@media (prefers-reduced-motion:no-preference){.chip{transition:border-color .25s}}
+</style>
+</head>
+<body>
+<main>
+<h1>Smart Medicine Tray</h1>
+<p class="sub">A simulated tray running the same detection logic as the ESP32 firmware: baseline, 15% drop threshold, 2-second confirmation window and motion rejection. Pick a pad, then try the three actions.</p>
+<div id="alert" role="alert"></div>
+<div class="grid">
+  <section class="panel" aria-label="Tray and caregiver view">
+    <h2>Caregiver view</h2>
+    <div id="zones"></div>
+    <div class="row">
+      <button class="main" id="pop">Pop pill</button>
+      <button id="hover">Hand hover</button>
+      <button id="bump">Bump tray</button>
+    </div>
+    <p class="hint">Hand hover dips for 1 second and is ignored. Bump tray shakes the tray, and the motion sensor rejects the reading. Pop pill drops for good and is logged.</p>
+    <div class="row">
+      <label for="slot">Current time slot</label>
+      <select id="slot"><option>Morning</option><option>Afternoon</option><option>Night</option></select>
+      <button id="miss">End of slot</button>
+      <button id="refill">Refill tray</button>
+    </div>
+  </section>
+  <section class="panel" aria-label="Live signal">
+    <h2 id="sigtitle">Live signal</h2>
+    <canvas id="cv" aria-label="Capacitance over time for the selected pad"></canvas>
+    <div class="stats">
+      <div class="stat"><small>Capacitance</small><code id="vR">100</code></div>
+      <div class="stat"><small>Drop vs baseline</small><code id="vD">0%</code></div>
+      <div class="stat"><small>Acceleration (m/s²)</small><code id="vA">9.8</code></div>
+    </div>
+    <p id="state">Watching</p>
+  </section>
+</div>
+<section class="panel" style="margin-top:16px"><h2>Event log</h2><ul id="log"></ul></section>
+</main>
+<script>
+const Z=["Morning","Afternoon","Night"],N=12,BASE=100,DROP=.15,CONFIRM=2000;
+const ch=Array.from({length:N},(_,i)=>({i,zone:Z[Math.floor(i/4)],r:BASE,t:BASE,empty:false,s:"pending",time:"",cand:null,lock:false}));
+let sel=0,slot="Morning",motion=false,accel=9.8,hist=[];
+const $=id=>document.getElementById(id);
+const stamp=()=>new Date().toLocaleTimeString([], {hour:"2-digit",minute:"2-digit",second:"2-digit"});
+function log(m){const li=document.createElement("li");li.innerHTML="<time>"+stamp()+"</time>";li.append(m);$("log").prepend(li)}
+function showAlert(m){const a=$("alert");a.textContent=m;a.style.display=m?"block":"none"}
+const label={pending:"Pending",taken:"Taken",wrong:"Wrong slot",missed:"Missed"};
+function render(){
+  $("zones").innerHTML=Z.map(z=>"<div class='zone'><h3>"+z+(z===slot?" <span class='due'>Due now</span>":"")+"</h3><div class='chips'>"+
+    ch.filter(c=>c.zone===z).map(c=>"<button class='chip"+(c.empty?" empty":"")+(c.i===sel?" sel":"")+"' data-i='"+c.i+"' data-s='"+c.s+"'><div class='pocket'></div><b>Pad "+c.i+"</b><span>"+label[c.s]+(c.time?"<br>"+c.time:"")+"</span></button>").join("")+"</div></div>").join("");
+  $("sigtitle").textContent="Live signal: pad "+sel+" ("+ch[sel].zone+")";
+}
+$("zones").addEventListener("click",e=>{const b=e.target.closest(".chip");if(b){sel=+b.dataset.i;hist=[];render()}});
+$("slot").onchange=e=>{slot=e.target.value;render()};
+$("pop").onclick=()=>{const c=ch[sel];if(!c.empty)c.t=68};
+$("hover").onclick=()=>{const c=ch[sel];if(c.empty)return;c.t=80;setTimeout(()=>{if(!c.empty)c.t=BASE},1000)};
+$("bump").onclick=()=>{const c=ch[sel];if(c.empty)return;c.t=78;
+  setTimeout(()=>motion=true,500);setTimeout(()=>motion=false,1300);setTimeout(()=>{if(!c.empty)c.t=BASE},2400)};
+$("miss").onclick=()=>{let n=0;ch.forEach(c=>{if(c.zone===slot&&c.s==="pending"){c.s="missed";n++}});
+  log(n?"Missed dose: "+n+" pad(s) in the "+slot+" slot were not opened":"No pending pads in the "+slot+" slot");render()};
+$("refill").onclick=()=>{ch.forEach(c=>Object.assign(c,{r:BASE,t:BASE,empty:false,s:"pending",time:"",cand:null,lock:false}));
+  showAlert("");log("Tray refilled: all baselines reset");render()};
+function confirmDose(c){
+  c.empty=true;c.cand=null;c.time=stamp();
+  if(c.zone===slot){c.s="taken";log("Pad "+c.i+" ("+c.zone+") confirmed: dose taken on time");showAlert("")}
+  else{c.s="wrong";const m="Wrong medication: pad "+c.i+" ("+c.zone+") opened during the "+slot+" slot";log(m);showAlert(m)}
+  render();
+}
+let stateTxt="Watching";
+function tick(){
+  const now=performance.now();
+  accel=9.8+(Math.random()-.5)*(motion?6:.1);
+  ch.forEach(c=>{
+    c.r+=(c.t-c.r)*.25+(Math.random()-.5)*.8;
+    if(c.empty)return;
+    const drop=1-c.r/BASE;
+    if(drop>=DROP){
+      if(!c.cand)c.cand={start:now,motion:false};
+      if(motion)c.cand.motion=true;
+      if(!c.lock&&now-c.cand.start>=CONFIRM){
+        if(c.cand.motion){c.lock=true;log("Pad "+c.i+" rejected: tray moved during the confirmation window")}
+        else confirmDose(c);
+      }
+    }else if(c.cand){
+      if(!c.lock&&now-c.cand.start<CONFIRM)log("Pad "+c.i+" ignored: brief dip, likely a hand hovering");
+      c.cand=null;c.lock=false;
+    }
+  });
+  const c=ch[sel],d=Math.max(0,1-c.r/BASE);
+  hist.push(c.r);if(hist.length>240)hist.shift();
+  $("vR").textContent=c.r.toFixed(0);$("vD").textContent=(d*100).toFixed(0)+"%";$("vA").textContent=accel.toFixed(1);
+  $("state").textContent=c.empty?"Pill removed and logged":c.cand?(c.lock?"Rejected: motion detected":"Drop detected: "+Math.min(2,(now-c.cand.start)/1000).toFixed(1)+"s of 2.0s"+(c.cand.motion?" (motion seen)":"")):"Watching";
+  draw();
+}
+function draw(){
+  const cv=$("cv"),dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  if(cv.width!==w*dpr){cv.width=w*dpr;cv.height=h*dpr}
+  const g=cv.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+  const css=getComputedStyle(document.documentElement),y=v=>h-((v-50)/60)*h;
+  const line=(v,col,dash)=>{g.setLineDash(dash);g.strokeStyle=col;g.beginPath();g.moveTo(0,y(v));g.lineTo(w,y(v));g.stroke()};
+  g.lineWidth=1;line(BASE,css.getPropertyValue("--mut"),[4,4]);line(BASE*(1-DROP),css.getPropertyValue("--wrong"),[2,4]);
+  g.fillStyle=css.getPropertyValue("--mut");g.font="12px 'IBM Plex Sans',sans-serif";
+  g.fillText("baseline",4,y(BASE)-4);g.fillStyle=css.getPropertyValue("--wrong");g.fillText("threshold (15% drop)",4,y(BASE*(1-DROP))+14);
+  g.setLineDash([]);g.lineWidth=2;g.strokeStyle=css.getPropertyValue("--cu");g.beginPath();
+  hist.forEach((v,i)=>{const x=i/239*w;i?g.lineTo(x,y(v)):g.moveTo(x,y(v))});g.stroke();
+}
+render();log("Simulator ready: all 12 pads at baseline");setInterval(tick,50);
+</script>
+</body>
+</html>
