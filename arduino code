@@ -1,0 +1,126 @@
+#include <Wire.h>
+#include <Adafruit_MPR121.h>
+#include <math.h>
+
+Adafruit_MPR121 cap = Adafruit_MPR121();
+
+const int LED_PIN = 2;
+const int BUTTON_PIN = 0;
+
+const float CHANGE_FRACTION = 0.10;
+const unsigned long CONFIRM_MS = 2000;
+
+float baseline = 0;
+bool candidate = false;
+bool confirmed = false;
+unsigned long candStart = 0;
+unsigned long lastPrint = 0;
+
+float readSmooth() {
+  long sum = 0;
+
+  for (int i = 0; i < 5; i++) {
+    sum += cap.filteredData(0);
+    delay(2);
+  }
+
+  return sum / 5.0;
+}
+
+void captureBaseline() {
+  Serial.println("Place a FULL blister pack on the pad. Capturing in 5 s...");
+
+  digitalWrite(LED_PIN, LOW);
+  delay(5000);
+
+  float sum = 0;
+
+  for (int i = 0; i < 30; i++) {
+    sum += readSmooth();
+    delay(30);
+  }
+
+  baseline = sum / 30.0;
+  candidate = false;
+  confirmed = false;
+
+  Serial.printf("Baseline captured: %.1f\n", baseline);
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+
+  Wire.begin(21, 22);
+
+  if (!cap.begin(0x5A)) {
+    Serial.println("MPR121 not found. Check wiring.");
+
+    while (1) {
+      delay(10);
+    }
+  }
+
+  Serial.println("MPR121 ready");
+
+  delay(1000);
+  captureBaseline();
+}
+
+void loop() {
+
+  if (digitalRead(BUTTON_PIN) == LOW) {
+    captureBaseline();
+    delay(300);
+  }
+
+  float value = readSmooth();
+
+  float change = baseline > 0
+      ? fabs(value - baseline) / baseline
+      : 0;
+
+  unsigned long now = millis();
+
+  if (!confirmed) {
+
+    if (change >= CHANGE_FRACTION) {
+
+      if (!candidate) {
+        candidate = true;
+        candStart = now;
+
+        Serial.println("Change detected, confirming...");
+
+      } else if (now - candStart >= CONFIRM_MS) {
+
+        confirmed = true;
+        digitalWrite(LED_PIN, HIGH);
+
+        Serial.println("PILL REMOVED: confirmed");
+      }
+
+    } else if (candidate) {
+
+      candidate = false;
+
+      Serial.println("Ignored: brief change (hand hover)");
+    }
+  }
+
+  if (now - lastPrint > 300) {
+
+    lastPrint = now;
+
+    Serial.printf(
+      "value=%.1f baseline=%.1f change=%.0f%%\n",
+      value,
+      baseline,
+      change * 100
+    );
+  }
+
+  delay(50);
+}
